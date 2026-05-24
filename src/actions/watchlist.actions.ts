@@ -7,7 +7,7 @@ import { authOptions } from "@/lib/auth";
 import {
   addToWatchlist,
   removeFromWatchlist,
-} from "@/server/db/queries/watchlist.queries";
+} from "@/repositories/watchlist.repository";
 import { symbolSchema } from "@/utils/validators";
 
 type ActionResult<T> =
@@ -55,9 +55,7 @@ export async function addToWatchlistAction(
   }
 }
 
-export async function removeFromWatchlistAction(
-  symbol: string
-): Promise<ActionResult<null>> {
+export async function removeFromWatchlistAction(symbol: string): Promise<ActionResult<null>> {
   try {
     const userId = await requireUserId();
     const parsed = symbolSchema.parse(symbol);

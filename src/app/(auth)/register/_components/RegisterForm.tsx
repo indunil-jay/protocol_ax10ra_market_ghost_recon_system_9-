@@ -1,206 +1,174 @@
 "use client";
 
 import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { registerAction } from "@/server/actions/auth.actions";
+import { Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import { registerAction } from "@/actions/auth.actions";
 
-type FormState = {
-  name: string;
-  email: string;
-  password: string;
-  confirmPassword: string;
-};
+const registerSchema = z
+  .object({
+    name: z.string().min(2, "Name must be at least 2 characters"),
+    email: z.string().email("Invalid email address"),
+    password: z.string().min(8, "Password must be at least 8 characters"),
+    confirmPassword: z.string(),
+  })
+  .refine((d) => d.password === d.confirmPassword, {
+    message: "Passwords do not match",
+    path: ["confirmPassword"],
+  });
 
-type FieldError = Partial<Record<keyof FormState, string>>;
+type RegisterValues = z.infer<typeof registerSchema>;
 
 export function RegisterForm() {
   const router = useRouter();
-  const [form, setForm] = useState<FormState>({
-    name: "",
-    email: "",
-    password: "",
-    confirmPassword: "",
-  });
-  const [errors, setErrors] = useState<FieldError>({});
   const [globalError, setGlobalError] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
 
-  function update(field: keyof FormState) {
-    return (e: React.ChangeEvent<HTMLInputElement>) => {
-      setForm((f) => ({ ...f, [field]: e.target.value }));
-      // Clear field error on change
-      setErrors((prev) => ({ ...prev, [field]: undefined }));
-    };
-  }
+  const form = useForm<RegisterValues>({
+    resolver: zodResolver(registerSchema),
+    defaultValues: { name: "", email: "", password: "", confirmPassword: "" },
+  });
 
-  function validate(): boolean {
-    const next: FieldError = {};
-    if (!form.name || form.name.trim().length < 2)
-      next.name = "Name must be at least 2 characters";
-    if (!form.email) next.email = "Email is required";
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email))
-      next.email = "Invalid email address";
-    if (!form.password || form.password.length < 8)
-      next.password = "Password must be at least 8 characters";
-    if (form.password !== form.confirmPassword)
-      next.confirmPassword = "Passwords do not match";
-    setErrors(next);
-    return Object.keys(next).length === 0;
-  }
+  const isLoading = form.formState.isSubmitting;
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!validate()) return;
+  async function onSubmit(values: RegisterValues) {
     setGlobalError("");
-    setIsLoading(true);
 
-    try {
-      const result = await registerAction({
-        name: form.name,
-        email: form.email,
-        password: form.password,
-        confirmPassword: form.confirmPassword,
-      });
+    const result = await registerAction(values);
 
-      if (!result.success) {
-        if (result.field) {
-          setErrors({ [result.field]: result.error });
-        } else {
-          setGlobalError(result.error);
-        }
-        return;
-      }
-
-      // Auto sign-in after successful registration
-      const signInResult = await signIn("credentials", {
-        email: form.email,
-        password: form.password,
-        redirect: false,
-      });
-
-      if (signInResult?.error) {
-        // Registration succeeded but auto-login failed — send to login
-        router.push("/login");
+    if (!result.success) {
+      if (result.field) {
+        form.setError(result.field as keyof RegisterValues, { message: result.error });
       } else {
-        router.push("/");
-        router.refresh();
+        setGlobalError(result.error);
       }
-    } finally {
-      setIsLoading(false);
+      return;
+    }
+
+    const signInResult = await signIn("credentials", {
+      email: values.email,
+      password: values.password,
+      redirect: false,
+    });
+
+    if (signInResult?.error) {
+      router.push("/login");
+    } else {
+      router.push("/");
+      router.refresh();
     }
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-4">
+    <div className="space-y-6">
       {globalError && (
-        <div className="rounded-lg bg-bearish-muted border border-bearish/30 px-4 py-3 text-sm text-bearish">
-          {globalError}
-        </div>
+        <Alert variant="destructive">
+          <AlertDescription>{globalError}</AlertDescription>
+        </Alert>
       )}
 
-      {/* Name */}
-      <Field
-        id="name"
-        label="Full name"
-        type="text"
-        autoComplete="name"
-        value={form.name}
-        onChange={update("name")}
-        placeholder="Satoshi Nakamoto"
-        error={errors.name}
-      />
+      <Form {...form}>
+        <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="space-y-4">
+          <FormField
+            control={form.control}
+            name="name"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Full name</FormLabel>
+                <FormControl>
+                  <Input
+                    type="text"
+                    autoComplete="name"
+                    placeholder="Satoshi Nakamoto"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
 
-      {/* Email */}
-      <Field
-        id="email"
-        label="Email address"
-        type="email"
-        autoComplete="email"
-        value={form.email}
-        onChange={update("email")}
-        placeholder="you@example.com"
-        error={errors.email}
-      />
+          <FormField
+            control={form.control}
+            name="email"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Email address</FormLabel>
+                <FormControl>
+                  <Input
+                    type="email"
+                    autoComplete="email"
+                    placeholder="you@example.com"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
 
-      {/* Password */}
-      <Field
-        id="password"
-        label="Password"
-        type="password"
-        autoComplete="new-password"
-        value={form.password}
-        onChange={update("password")}
-        placeholder="Min. 8 characters"
-        error={errors.password}
-      />
+          <FormField
+            control={form.control}
+            name="password"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Password</FormLabel>
+                <FormControl>
+                  <Input
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="Min. 8 characters"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
 
-      {/* Confirm password */}
-      <Field
-        id="confirmPassword"
-        label="Confirm password"
-        type="password"
-        autoComplete="new-password"
-        value={form.confirmPassword}
-        onChange={update("confirmPassword")}
-        placeholder="Repeat your password"
-        error={errors.confirmPassword}
-      />
+          <FormField
+            control={form.control}
+            name="confirmPassword"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Confirm password</FormLabel>
+                <FormControl>
+                  <Input
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="Repeat your password"
+                    {...field}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
 
-      <button
-        type="submit"
-        disabled={isLoading}
-        className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
-      >
-        {isLoading ? "Creating account…" : "Create account"}
-      </button>
+          <Button type="submit" className="w-full" disabled={isLoading}>
+            {isLoading && <Loader2 className="animate-spin" />}
+            {isLoading ? "Creating account…" : "Create account"}
+          </Button>
+        </form>
+      </Form>
 
       <p className="text-center text-xs text-muted-foreground">
-        By creating an account you agree to our Terms of Service and Privacy
-        Policy.
+        By creating an account you agree to our Terms of Service and Privacy Policy.
       </p>
-    </form>
-  );
-}
-
-// ─── Reusable field ───────────────────────────────────────────────────────────
-
-function Field({
-  id,
-  label,
-  type,
-  autoComplete,
-  value,
-  onChange,
-  placeholder,
-  error,
-}: {
-  id: string;
-  label: string;
-  type: string;
-  autoComplete: string;
-  value: string;
-  onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  placeholder?: string;
-  error?: string;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <label htmlFor={id} className="block text-sm font-medium text-foreground">
-        {label}
-      </label>
-      <input
-        id={id}
-        type={type}
-        autoComplete={autoComplete}
-        value={value}
-        onChange={onChange}
-        placeholder={placeholder}
-        className={`w-full rounded-lg border bg-input px-3 py-2.5 text-sm text-foreground placeholder:text-muted-foreground outline-none transition-colors focus:ring-2 focus:ring-ring ${
-          error ? "border-bearish" : "border-border"
-        }`}
-      />
-      {error && <p className="text-xs text-bearish">{error}</p>}
     </div>
   );
 }

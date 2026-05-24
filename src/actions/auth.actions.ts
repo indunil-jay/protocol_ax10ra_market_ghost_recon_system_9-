@@ -3,17 +3,9 @@
 import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import bcryptjs from "bcryptjs";
 import { authOptions } from "@/lib/auth";
-import {
-  getUserByEmail,
-  createUser,
-  getUserById,
-} from "@/server/db/queries/users.queries";
-
-const SALT_ROUNDS = 12;
-
-// ─── Shared helpers ───────────────────────────────────────────────────────────
+import { getUserById } from "@/repositories/user.repository";
+import { registerUser } from "@/services/auth.service";
 
 export async function getSession() {
   return getServerSession(authOptions);
@@ -30,8 +22,6 @@ export async function requireCurrentUser() {
   if (!user) redirect("/login");
   return user;
 }
-
-// ─── Registration ─────────────────────────────────────────────────────────────
 
 const registerSchema = z
   .object({
@@ -55,26 +45,7 @@ export async function registerAction(
 ): Promise<ActionResult<{ userId: string }>> {
   try {
     const input = registerSchema.parse(rawInput);
-
-    // Reject duplicate emails
-    const existing = await getUserByEmail(input.email);
-    if (existing) {
-      return {
-        success: false,
-        error: "An account with this email already exists.",
-        field: "email",
-      };
-    }
-
-    const passwordHash = await bcryptjs.hash(input.password, SALT_ROUNDS);
-
-    const user = await createUser({
-      name: input.name,
-      email: input.email,
-      passwordHash,
-    });
-
-    return { success: true, data: { userId: user.id } };
+    return registerUser({ name: input.name, email: input.email, password: input.password });
   } catch (err) {
     if (err instanceof z.ZodError) {
       const first = err.issues[0];
@@ -90,4 +61,3 @@ export async function registerAction(
     };
   }
 }
-

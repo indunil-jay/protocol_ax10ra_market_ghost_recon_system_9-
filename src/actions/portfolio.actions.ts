@@ -9,24 +9,18 @@ import {
   deleteHolding,
   getHoldingByCoinId,
   updateHolding,
-} from "@/server/db/queries/portfolio.queries";
+} from "@/repositories/portfolio.repository";
 import { addHoldingSchema } from "@/utils/validators";
-
-// ─── Action result type ───────────────────────────────────────────────────────
 
 type ActionResult<T> =
   | { success: true; data: T }
   | { success: false; error: string };
-
-// ─── Guard helper — ensures the user is authenticated ────────────────────────
 
 async function requireUserId(): Promise<string> {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) throw new Error("Unauthenticated");
   return session.user.id;
 }
-
-// ─── Add holding ─────────────────────────────────────────────────────────────
 
 export async function addHoldingAction(
   rawInput: z.input<typeof addHoldingSchema>
@@ -35,7 +29,6 @@ export async function addHoldingAction(
     const userId = await requireUserId();
     const input = addHoldingSchema.parse(rawInput);
 
-    // If the user already holds this coin, update quantity (weighted average)
     const existing = await getHoldingByCoinId(userId, input.coinId);
 
     if (existing) {
@@ -70,18 +63,14 @@ export async function addHoldingAction(
     if (err instanceof z.ZodError) {
       return { success: false, error: err.issues[0]?.message ?? "Invalid input" };
     }
-    if (err instanceof Error) {
-      return { success: false, error: err.message };
-    }
-    return { success: false, error: "Unexpected error" };
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Unexpected error",
+    };
   }
 }
 
-// ─── Remove holding ───────────────────────────────────────────────────────────
-
-export async function removeHoldingAction(
-  holdingId: string
-): Promise<ActionResult<null>> {
+export async function removeHoldingAction(holdingId: string): Promise<ActionResult<null>> {
   try {
     const userId = await requireUserId();
     await deleteHolding(holdingId, userId);
@@ -94,8 +83,6 @@ export async function removeHoldingAction(
     };
   }
 }
-
-// ─── Update holding ───────────────────────────────────────────────────────────
 
 const updateHoldingSchema = z.object({
   holdingId: z.string().min(1),
@@ -114,9 +101,7 @@ export async function updateHoldingAction(
 
     await updateHolding(holdingId, userId, {
       ...(quantity !== undefined && { quantity: String(quantity) }),
-      ...(averageBuyPrice !== undefined && {
-        averageBuyPrice: String(averageBuyPrice),
-      }),
+      ...(averageBuyPrice !== undefined && { averageBuyPrice: String(averageBuyPrice) }),
       ...(notes !== undefined && { notes }),
     });
 

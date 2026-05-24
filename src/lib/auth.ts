@@ -3,7 +3,6 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import GithubProvider from "next-auth/providers/github";
 import GoogleProvider from "next-auth/providers/google";
 import { DrizzleAdapter } from "@auth/drizzle-adapter";
-import bcryptjs from "bcryptjs";
 import { db } from "@/lib/db";
 import {
   users,
@@ -11,7 +10,8 @@ import {
   sessions,
   verificationTokens,
 } from "@/server/db/schema";
-import { getUserByEmail } from "@/server/db/queries/users.queries";
+import { getUserByEmail } from "@/repositories/user.repository";
+import { verifyPassword } from "@/services/auth.service";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // NextAuth v4 options
@@ -52,10 +52,7 @@ export const authOptions: NextAuthOptions = {
         const user = await getUserByEmail(credentials.email);
         if (!user?.passwordHash) return null;
 
-        const valid = await bcryptjs.compare(
-          credentials.password,
-          user.passwordHash
-        );
+        const valid = await verifyPassword(credentials.password, user.passwordHash);
         if (!valid) return null;
 
         return {

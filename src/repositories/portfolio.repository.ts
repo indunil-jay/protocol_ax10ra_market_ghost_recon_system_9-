@@ -9,10 +9,7 @@ import {
   type PortfolioSnapshot,
 } from "@/server/db/schema";
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Mappers — NUMERIC columns come back as strings from postgres driver
-// ─────────────────────────────────────────────────────────────────────────────
-
+// NUMERIC columns come back as strings from the postgres driver
 function mapHolding(raw: Holding) {
   return {
     ...raw,
@@ -30,17 +27,12 @@ function mapSnapshot(raw: PortfolioSnapshot) {
   };
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Holdings
-// ─────────────────────────────────────────────────────────────────────────────
-
 export async function getHoldingsByUserId(userId: string) {
   const rows = await db
     .select()
     .from(holdings)
     .where(eq(holdings.userId, userId))
     .orderBy(desc(holdings.createdAt));
-
   return rows.map(mapHolding);
 }
 
@@ -50,7 +42,6 @@ export async function getHoldingById(id: string, userId: string) {
     .from(holdings)
     .where(and(eq(holdings.id, id), eq(holdings.userId, userId)))
     .limit(1);
-
   return row ? mapHolding(row) : null;
 }
 
@@ -60,7 +51,6 @@ export async function getHoldingByCoinId(userId: string, coinId: string) {
     .from(holdings)
     .where(and(eq(holdings.userId, userId), eq(holdings.coinId, coinId)))
     .limit(1);
-
   return row ? mapHolding(row) : null;
 }
 
@@ -79,7 +69,6 @@ export async function updateHolding(
     .set({ ...data, updatedAt: new Date() })
     .where(and(eq(holdings.id, id), eq(holdings.userId, userId)))
     .returning();
-
   return row ? mapHolding(row) : null;
 }
 
@@ -88,29 +77,20 @@ export async function deleteHolding(id: string, userId: string) {
     .delete(holdings)
     .where(and(eq(holdings.id, id), eq(holdings.userId, userId)))
     .returning();
-
   return row ? mapHolding(row) : null;
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Portfolio snapshots
-// ─────────────────────────────────────────────────────────────────────────────
 
 export async function createPortfolioSnapshot(data: NewPortfolioSnapshot) {
   const [row] = await db.insert(portfolioSnapshots).values(data).returning();
   return mapSnapshot(row!);
 }
 
-export async function getPortfolioSnapshots(
-  userId: string,
-  limit = 90 // last 90 snapshots (≈ 90 days at 1/day)
-) {
+export async function getPortfolioSnapshots(userId: string, limit = 90) {
   const rows = await db
     .select()
     .from(portfolioSnapshots)
     .where(eq(portfolioSnapshots.userId, userId))
     .orderBy(desc(portfolioSnapshots.snapshotAt))
     .limit(limit);
-
-  return rows.map(mapSnapshot).reverse(); // oldest → newest for charting
+  return rows.map(mapSnapshot).reverse();
 }
