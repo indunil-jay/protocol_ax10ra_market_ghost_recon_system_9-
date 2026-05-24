@@ -39,7 +39,7 @@ services:
     container_name: crypto_pgadmin
     restart: unless-stopped
     environment:
-      PGADMIN_DEFAULT_EMAIL:            admin@crypto.local
+      PGADMIN_DEFAULT_EMAIL:            admin@example.com
       PGADMIN_DEFAULT_PASSWORD:         admin
       PGADMIN_CONFIG_SERVER_MODE:       "False"
       PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
@@ -50,12 +50,31 @@ services:
     depends_on:
       - db
 
+  # ── Database migrations (run-once) ──────────────────────────────────────────
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: crypto_migrate_dev
+    command: /app/node_modules/.bin/drizzle-kit migrate
+    volumes:
+      - .:/app
+      - crypto_node_modules:/app/node_modules
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/crypto_analyzer
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
   # ── Next.js dev server ──────────────────────────────────────────────────────
   app:
     build:
       context: .
       dockerfile: Dockerfile.dev
     container_name: crypto_app_dev
+    # Use next binary directly — avoids pnpm's dep-state check on startup
+    command: node_modules/.bin/next dev
     restart: unless-stopped
     ports:
       - "3000:3000"
@@ -72,6 +91,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
 # ─────────────────────────────────────────────────────────────────────────────
 volumes:
