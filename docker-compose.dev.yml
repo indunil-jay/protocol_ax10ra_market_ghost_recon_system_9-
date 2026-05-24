@@ -1,0 +1,86 @@
+name: crypto-analyzer-dev
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Development compose — three services:
+#   db      → PostgreSQL with host port exposed
+#   pgadmin → Browser-based DB GUI at http://localhost:5050
+#   app     → Next.js dev server with source volume-mounted (hot-reload)
+#
+# Usage:
+#   docker compose -f docker-compose.dev.yml up --build
+#   docker compose -f docker-compose.dev.yml down -v   # wipe DB volume
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  # ── PostgreSQL ──────────────────────────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    container_name: crypto_db_dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER:     postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB:       crypto_analyzer
+    volumes:
+      - postgres_data_dev:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d crypto_analyzer"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # ── pgAdmin — database GUI ──────────────────────────────────────────────────
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: crypto_pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL:            admin@crypto.local
+      PGADMIN_DEFAULT_PASSWORD:         admin
+      PGADMIN_CONFIG_SERVER_MODE:       "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+    ports:
+      - "5050:80"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+    depends_on:
+      - db
+
+  # ── Next.js dev server ──────────────────────────────────────────────────────
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: crypto_app_dev
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      # Mount source for hot-reload — excludes built artefacts via named volumes
+      - .:/app
+      - crypto_node_modules:/app/node_modules
+      - crypto_next_cache:/app/.next
+    environment:
+      NODE_ENV:        development
+      DATABASE_URL:    postgresql://postgres:postgres@db:5432/crypto_analyzer
+      NEXTAUTH_SECRET: dev-secret-change-me-in-production-min-32-chars
+      NEXTAUTH_URL:    http://localhost:3000
+    depends_on:
+      db:
+        condition: service_healthy
+
+# ─────────────────────────────────────────────────────────────────────────────
+volumes:
+  postgres_data_dev:
+    name: crypto_postgres_data_dev
+  pgadmin_data:
+    name: crypto_pgadmin_data
+  # Named volumes for node_modules/.next so host mount doesn't shadow them
+  crypto_node_modules:
+    name: crypto_node_modules_dev
+  crypto_next_cache:
+    name: crypto_next_cache_dev

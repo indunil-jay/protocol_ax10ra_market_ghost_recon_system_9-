@@ -1,0 +1,31 @@
+# syntax=docker/dockerfile:1
+# ─────────────────────────────────────────────────────────────────────────────
+# Development Dockerfile
+# Source directory is volume-mounted so Next.js fast-refresh works.
+# node_modules and .next are kept inside the container (anonymous volumes)
+# so they are NOT overwritten by the host mount.
+# ─────────────────────────────────────────────────────────────────────────────
+
+ARG NODE_VERSION=22
+ARG PNPM_VERSION=11
+
+FROM node:${NODE_VERSION}-alpine AS dev
+
+RUN npm install -g pnpm@${PNPM_VERSION}
+
+WORKDIR /app
+
+# Install deps first (layer cached until lockfile changes)
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --shamefully-hoist
+
+# Source is volume-mounted at runtime — no COPY needed here.
+
+EXPOSE 3000
+
+ENV PORT=3000
+ENV HOSTNAME=0.0.0.0
+ENV NODE_ENV=development
+ENV NEXT_TELEMETRY_DISABLED=1
+
+CMD ["pnpm", "dev"]

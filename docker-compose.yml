@@ -1,0 +1,80 @@
+name: crypto-analyzer
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Production compose — three services:
+#   db      → PostgreSQL 16, persistent volume, health-checked
+#   migrate → Runs drizzle-kit migrate once then exits (depends on db)
+#   app     → Next.js standalone server (depends on migrate completing)
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+
+  # ── PostgreSQL ──────────────────────────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    container_name: crypto_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER:     ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB:       ${POSTGRES_DB:-crypto_analyzer}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-crypto_analyzer}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # ── Database migrations (run-once) ──────────────────────────────────────────
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # Reuse the builder stage — it already has drizzle-kit installed
+      target: builder
+    container_name: crypto_migrate
+    command: pnpm drizzle-kit migrate
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-crypto_analyzer}
+    depends_on:
+      db:
+        condition: service_healthy
+    # Run once and exit — do NOT restart
+    restart: "no"
+
+  # ── Next.js application ─────────────────────────────────────────────────────
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: runner
+    container_name: crypto_app
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    environment:
+      NODE_ENV:              production
+      DATABASE_URL:          postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-crypto_analyzer}
+      NEXTAUTH_SECRET:       ${NEXTAUTH_SECRET:?NEXTAUTH_SECRET is required}
+      NEXTAUTH_URL:          ${NEXTAUTH_URL:-http://localhost:3000}
+      COINGECKO_API_KEY:     ${COINGECKO_API_KEY:-}
+      CRYPTOPANIC_API_KEY:   ${CRYPTOPANIC_API_KEY:-}
+      CRYPTOCOMPARE_API_KEY: ${CRYPTOCOMPARE_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+# ─────────────────────────────────────────────────────────────────────────────
+volumes:
+  postgres_data:
+    name: crypto_postgres_data

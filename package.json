@@ -6,7 +6,19 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:studio": "drizzle-kit studio",
+    "docker:dev": "docker compose -f docker-compose.dev.yml up --build",
+    "docker:dev:down": "docker compose -f docker-compose.dev.yml down",
+    "docker:dev:clean": "docker compose -f docker-compose.dev.yml down -v",
+    "docker:prod": "docker compose up --build -d",
+    "docker:prod:down": "docker compose down",
+    "docker:migrate": "docker compose run --rm migrate",
+    "docker:logs": "docker compose logs -f app",
+    "docker:db": "docker compose up db -d"
   },
   "dependencies": {
     "@auth/drizzle-adapter": "^1.11.2",
