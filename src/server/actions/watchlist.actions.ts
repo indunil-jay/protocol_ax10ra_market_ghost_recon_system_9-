@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getServerSession } from "next-auth";
 import { z } from "zod";
+import { authOptions } from "@/lib/auth";
 import {
   addToWatchlist,
   removeFromWatchlist,
@@ -14,9 +15,9 @@ type ActionResult<T> =
   | { success: false; error: string };
 
 async function requireUserId(): Promise<string> {
-  const session = await getServerSession();
-  if (!session?.user?.email) throw new Error("Unauthenticated");
-  return session.user.email;
+  const session = await getServerSession(authOptions);
+  if (!session?.user?.id) throw new Error("Unauthenticated");
+  return session.user.id;
 }
 
 const addToWatchlistSchema = z.object({

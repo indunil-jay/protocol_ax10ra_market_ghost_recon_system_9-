@@ -8,6 +8,13 @@
       "when": 1779634723971,
       "tag": "0000_watery_marten_broadcloak",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1779635567680,
+      "tag": "0001_silly_switch",
+      "breakpoints": true
     }
   ]
 }

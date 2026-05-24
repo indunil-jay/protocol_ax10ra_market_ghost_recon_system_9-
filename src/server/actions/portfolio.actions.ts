@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getServerSession } from "next-auth";
 import { z } from "zod";
+import { authOptions } from "@/lib/auth";
 import {
   createHolding,
   deleteHolding,
@@ -20,14 +21,9 @@ type ActionResult<T> =
 // ─── Guard helper — ensures the user is authenticated ────────────────────────
 
 async function requireUserId(): Promise<string> {
-  const session = await getServerSession();
-  if (!session?.user?.email) {
-    throw new Error("Unauthenticated");
-  }
-  // next-auth v4 doesn't guarantee `id` on session.user by default;
-  // we use email as a stable identifier and resolve the id in the query.
-  // In Task 3 we'll extend the session to include the user id.
-  return session.user.email;
+  const session = await getServerSession(authOptions);
+  if (!session?.user?.id) throw new Error("Unauthenticated");
+  return session.user.id;
 }
 
 // ─── Add holding ─────────────────────────────────────────────────────────────
