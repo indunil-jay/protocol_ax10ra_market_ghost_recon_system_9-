@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { authOptions } from "@/lib/auth";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { RegisterForm } from "./_components/RegisterForm";
+import { authOptions } from "@/infrastructure/auth/config";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/presentation/shared/components/ui/card";
+import { RegisterForm } from "@/presentation/auth/components/RegisterForm";
 
 export const metadata: Metadata = { title: "Create Account" };
 
@@ -19,9 +19,7 @@ export default async function RegisterPage() {
           CA
         </div>
         <h1 className="text-2xl font-bold text-foreground">CryptoAnalyzer</h1>
-        <p className="text-muted-foreground text-sm mt-1">
-          Professional trading analysis platform
-        </p>
+        <p className="text-muted-foreground text-sm mt-1">Professional trading analysis platform</p>
       </div>
 
       <Card>
@@ -36,9 +34,7 @@ export default async function RegisterPage() {
 
       <p className="text-center text-sm text-muted-foreground mt-6">
         Already have an account?{" "}
-        <Link href="/login" className="text-primary hover:underline font-medium">
-          Sign in
-        </Link>
+        <Link href="/login" className="text-primary hover:underline font-medium">Sign in</Link>
       </p>
     </div>
   );
