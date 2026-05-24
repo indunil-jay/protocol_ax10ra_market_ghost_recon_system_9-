@@ -4,23 +4,11 @@ import GithubProvider from "next-auth/providers/github";
 import GoogleProvider from "next-auth/providers/google";
 import { DrizzleAdapter } from "@auth/drizzle-adapter";
 import { db } from "@/lib/db";
-import {
-  users,
-  accounts,
-  sessions,
-  verificationTokens,
-} from "@/server/db/schema";
-import { getUserByEmail } from "@/repositories/user.repository";
-import { verifyPassword } from "@/services/auth.service";
-
-// ─────────────────────────────────────────────────────────────────────────────
-// NextAuth v4 options
-// ─────────────────────────────────────────────────────────────────────────────
+import { users, accounts, sessions, verificationTokens } from "@/server/db/schema";
+import { container } from "@/lib/di/container";
+import { InvalidCredentialsError } from "@/features/auth/domain/errors/auth.errors";
 
 export const authOptions: NextAuthOptions = {
-  // Drizzle adapter stores OAuth accounts / users in PostgreSQL.
-  // JWT strategy is required when CredentialsProvider is in use —
-  // the credentials flow never writes a row to the sessions table.
   adapter: DrizzleAdapter(db, {
     usersTable: users,
     accountsTable: accounts,
@@ -30,7 +18,7 @@ export const authOptions: NextAuthOptions = {
 
   session: {
     strategy: "jwt",
-    maxAge: 30 * 24 * 60 * 60, // 30 days
+    maxAge: 30 * 24 * 60 * 60,
   },
 
   pages: {
@@ -39,7 +27,6 @@ export const authOptions: NextAuthOptions = {
   },
 
   providers: [
-    // ── Email + Password ─────────────────────────────────────────────────────
     CredentialsProvider({
       name: "credentials",
       credentials: {
@@ -48,23 +35,18 @@ export const authOptions: NextAuthOptions = {
       },
       async authorize(credentials) {
         if (!credentials?.email || !credentials?.password) return null;
-
-        const user = await getUserByEmail(credentials.email);
-        if (!user?.passwordHash) return null;
-
-        const valid = await verifyPassword(credentials.password, user.passwordHash);
-        if (!valid) return null;
-
-        return {
-          id: user.id,
-          email: user.email ?? "",
-          name: user.name,
-          image: user.image,
-        };
+        try {
+          return await container.verifyCredentialsUseCase.execute(
+            credentials.email,
+            credentials.password
+          );
+        } catch (err) {
+          if (err instanceof InvalidCredentialsError) return null;
+          throw err;
+        }
       },
     }),
 
-    // ── GitHub OAuth (optional — only active when env vars are set) ──────────
     ...(process.env.GITHUB_CLIENT_ID && process.env.GITHUB_CLIENT_SECRET
       ? [
           GithubProvider({
@@ -74,7 +56,6 @@ export const authOptions: NextAuthOptions = {
         ]
       : []),
 
-    // ── Google OAuth (optional) ───────────────────────────────────────────────
     ...(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
       ? [
           GoogleProvider({
@@ -87,7 +68,6 @@ export const authOptions: NextAuthOptions = {
 
   callbacks: {
     async jwt({ token, user }) {
-      // `user` is only present on the initial sign-in
       if (user?.id) token.id = user.id;
       return token;
     },
@@ -100,6 +80,5 @@ export const authOptions: NextAuthOptions = {
     },
   },
 
-  // Debug in development only
   debug: process.env.NODE_ENV === "development",
 };

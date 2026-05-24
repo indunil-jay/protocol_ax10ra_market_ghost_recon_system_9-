@@ -18,7 +18,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { registerAction } from "@/actions/auth.actions";
+import { registerAction } from "@/features/auth/presentation/actions/auth.actions";
 
 const registerSchema = z
   .object({

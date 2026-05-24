@@ -4,12 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getServerSession } from "next-auth";
 import { z } from "zod";
 import { authOptions } from "@/lib/auth";
-import {
-  createHolding,
-  deleteHolding,
-  getHoldingByCoinId,
-  updateHolding,
-} from "@/repositories/portfolio.repository";
+import { container } from "@/lib/di/container";
 import { addHoldingSchema } from "@/utils/validators";
 
 type ActionResult<T> =
@@ -28,59 +23,25 @@ export async function addHoldingAction(
   try {
     const userId = await requireUserId();
     const input = addHoldingSchema.parse(rawInput);
-
-    const existing = await getHoldingByCoinId(userId, input.coinId);
-
-    if (existing) {
-      const totalQty = existing.quantity + input.quantity;
-      const weightedAvg =
-        (existing.quantity * existing.averageBuyPrice +
-          input.quantity * input.averageBuyPrice) /
-        totalQty;
-
-      const updated = await updateHolding(existing.id, userId, {
-        quantity: String(totalQty),
-        averageBuyPrice: String(weightedAvg),
-      });
-
-      revalidatePath("/portfolio");
-      return { success: true, data: { id: updated!.id } };
-    }
-
-    const holding = await createHolding({
-      userId,
-      coinId: input.coinId,
-      symbol: input.symbol,
-      name: input.name,
-      quantity: String(input.quantity),
-      averageBuyPrice: String(input.averageBuyPrice),
-      imageUrl: input.imageUrl,
-    });
-
+    const holding = await container.addHoldingUseCase.execute(userId, input);
     revalidatePath("/portfolio");
     return { success: true, data: { id: holding.id } };
   } catch (err) {
     if (err instanceof z.ZodError) {
       return { success: false, error: err.issues[0]?.message ?? "Invalid input" };
     }
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Unexpected error",
-    };
+    return { success: false, error: err instanceof Error ? err.message : "Unexpected error" };
   }
 }
 
 export async function removeHoldingAction(holdingId: string): Promise<ActionResult<null>> {
   try {
     const userId = await requireUserId();
-    await deleteHolding(holdingId, userId);
+    await container.removeHoldingUseCase.execute(holdingId, userId);
     revalidatePath("/portfolio");
     return { success: true, data: null };
   } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Unexpected error",
-    };
+    return { success: false, error: err instanceof Error ? err.message : "Unexpected error" };
   }
 }
 
@@ -96,24 +57,14 @@ export async function updateHoldingAction(
 ): Promise<ActionResult<null>> {
   try {
     const userId = await requireUserId();
-    const { holdingId, quantity, averageBuyPrice, notes } =
-      updateHoldingSchema.parse(rawInput);
-
-    await updateHolding(holdingId, userId, {
-      ...(quantity !== undefined && { quantity: String(quantity) }),
-      ...(averageBuyPrice !== undefined && { averageBuyPrice: String(averageBuyPrice) }),
-      ...(notes !== undefined && { notes }),
-    });
-
+    const input = updateHoldingSchema.parse(rawInput);
+    await container.updateHoldingUseCase.execute(userId, input);
     revalidatePath("/portfolio");
     return { success: true, data: null };
   } catch (err) {
     if (err instanceof z.ZodError) {
       return { success: false, error: err.issues[0]?.message ?? "Invalid input" };
     }
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Unexpected error",
-    };
+    return { success: false, error: err instanceof Error ? err.message : "Unexpected error" };
   }
 }

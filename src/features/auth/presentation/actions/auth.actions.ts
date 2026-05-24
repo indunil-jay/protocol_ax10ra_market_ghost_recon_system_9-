@@ -4,8 +4,12 @@ import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { authOptions } from "@/lib/auth";
-import { getUserById } from "@/repositories/user.repository";
-import { registerUser } from "@/services/auth.service";
+import { container } from "@/lib/di/container";
+import { EmailAlreadyExistsError } from "../../domain/errors/auth.errors";
+
+type ActionResult<T = null> =
+  | { success: true; data: T }
+  | { success: false; error: string; field?: string };
 
 export async function getSession() {
   return getServerSession(authOptions);
@@ -14,7 +18,7 @@ export async function getSession() {
 export async function getCurrentUser() {
   const session = await getSession();
   if (!session?.user?.id) return null;
-  return getUserById(session.user.id);
+  return container.getCurrentUserUseCase.execute(session.user.id);
 }
 
 export async function requireCurrentUser() {
@@ -36,16 +40,14 @@ const registerSchema = z
   });
 
 type RegisterInput = z.input<typeof registerSchema>;
-type ActionResult<T = null> =
-  | { success: true; data: T }
-  | { success: false; error: string; field?: string };
 
 export async function registerAction(
   rawInput: RegisterInput
 ): Promise<ActionResult<{ userId: string }>> {
   try {
     const input = registerSchema.parse(rawInput);
-    return registerUser({ name: input.name, email: input.email, password: input.password });
+    const user = await container.registerUseCase.execute(input);
+    return { success: true, data: { userId: user.id } };
   } catch (err) {
     if (err instanceof z.ZodError) {
       const first = err.issues[0];
@@ -54,6 +56,9 @@ export async function registerAction(
         error: first?.message ?? "Invalid input",
         field: first?.path[0]?.toString(),
       };
+    }
+    if (err instanceof EmailAlreadyExistsError) {
+      return { success: false, error: err.message, field: err.field };
     }
     return {
       success: false,

@@ -4,10 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getServerSession } from "next-auth";
 import { z } from "zod";
 import { authOptions } from "@/lib/auth";
-import {
-  addToWatchlist,
-  removeFromWatchlist,
-} from "@/repositories/watchlist.repository";
+import { container } from "@/lib/di/container";
 import { symbolSchema } from "@/utils/validators";
 
 type ActionResult<T> =
@@ -33,25 +30,14 @@ export async function addToWatchlistAction(
   try {
     const userId = await requireUserId();
     const input = addToWatchlistSchema.parse(rawInput);
-
-    const item = await addToWatchlist({
-      userId,
-      symbol: input.symbol,
-      coinId: input.coinId,
-      name: input.name,
-      imageUrl: input.imageUrl,
-    });
-
+    const item = await container.addToWatchlistUseCase.execute(userId, input);
     revalidatePath("/");
     return { success: true, data: { id: item.id } };
   } catch (err) {
     if (err instanceof z.ZodError) {
       return { success: false, error: err.issues[0]?.message ?? "Invalid input" };
     }
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Unexpected error",
-    };
+    return { success: false, error: err instanceof Error ? err.message : "Unexpected error" };
   }
 }
 
@@ -59,13 +45,10 @@ export async function removeFromWatchlistAction(symbol: string): Promise<ActionR
   try {
     const userId = await requireUserId();
     const parsed = symbolSchema.parse(symbol);
-    await removeFromWatchlist(userId, parsed);
+    await container.removeFromWatchlistUseCase.execute(userId, parsed);
     revalidatePath("/");
     return { success: true, data: null };
   } catch (err) {
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Unexpected error",
-    };
+    return { success: false, error: err instanceof Error ? err.message : "Unexpected error" };
   }
 }
