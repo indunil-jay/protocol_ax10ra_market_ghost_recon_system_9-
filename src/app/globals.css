@@ -189,3 +189,16 @@ body {
 .price-neutral {
   color: var(--muted-foreground);
 }
+
+/* ─── Market ticker strip ─── */
+@keyframes ticker-scroll {
+  0%   { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+.ticker-scroll {
+  animation: ticker-scroll 60s linear infinite;
+  width: max-content;
+}
+.ticker-scroll:hover {
+  animation-play-state: paused;
+}
