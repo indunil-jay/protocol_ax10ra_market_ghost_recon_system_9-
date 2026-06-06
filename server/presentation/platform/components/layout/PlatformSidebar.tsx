@@ -8,7 +8,6 @@ import { useWatchlistStore } from "@/presentation/store/watchlist.store";
 import { ScrollArea } from "@/presentation/shared/components/ui/scroll-area";
 import {
   LayoutDashboard,
-  LineChart,
   BookOpen,
   Cpu,
   Newspaper,
@@ -25,7 +24,6 @@ import {
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, group: "main" },
-  { href: "/charts/BTCUSDT", label: "Charts", icon: LineChart, group: "main" },
   { href: "/analysis", label: "AI Analysis", icon: Cpu, group: "main" },
   { href: "/scanner", label: "Market Scanner", icon: ScanSearch, group: "main" },
   { href: "/learn/indicators", label: "Indicators", icon: BookOpen, group: "learn" },
