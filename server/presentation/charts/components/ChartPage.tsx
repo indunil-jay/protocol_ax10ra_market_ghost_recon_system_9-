@@ -2,11 +2,21 @@
 
 import { useState, useCallback } from "react";
 import dynamic from "next/dynamic";
-import { ArrowUp, ArrowDown, RefreshCw } from "lucide-react";
+import {
+  ArrowUp,
+  ArrowDown,
+  RefreshCw,
+  MousePointer2,
+  Minus,
+  TrendingUp,
+  Trash2,
+  MoveRight,
+} from "lucide-react";
 import { useCandles } from "@/presentation/charts/hooks/useCandles";
 import { useTicker } from "@/presentation/charts/hooks/useTicker";
 import { formatPrice } from "@/application/shared/formatters";
 import { cn } from "@/lib/utils";
+import type { DrawingTool } from "./CandlestickChart";
 
 const CandlestickChart = dynamic(
   () => import("./CandlestickChart").then((m) => m.CandlestickChart),
@@ -23,6 +33,13 @@ const INTERVALS = [
   { label: "1W", value: "1w" },
 ] as const;
 
+const TOOLS: { id: DrawingTool; icon: React.ElementType; title: string }[] = [
+  { id: "cursor", icon: MousePointer2, title: "Cursor (pan & zoom)" },
+  { id: "hline", icon: Minus, title: "Horizontal Line" },
+  { id: "trendline", icon: TrendingUp, title: "Trend Line" },
+  { id: "ray", icon: MoveRight, title: "Ray (extended line)" },
+];
+
 interface CrosshairBar {
   time: number;
   open: number;
@@ -32,9 +49,7 @@ interface CrosshairBar {
 }
 
 function ChartSkeleton() {
-  return (
-    <div className="w-full h-full bg-[#0f1117] animate-pulse rounded-md" />
-  );
+  return <div className="w-full h-full bg-[#0f1117] animate-pulse rounded-md" />;
 }
 
 interface Props {
@@ -44,6 +59,8 @@ interface Props {
 export function ChartPage({ symbol }: Props) {
   const [interval, setInterval] = useState("1h");
   const [hovered, setHovered] = useState<CrosshairBar | null>(null);
+  const [activeTool, setActiveTool] = useState<DrawingTool>("cursor");
+  const [clearKey, setClearKey] = useState(0);
 
   const { data: candles, isLoading, isError, refetch, isFetching } = useCandles(symbol, interval);
   const { data: ticker } = useTicker(symbol);
@@ -51,6 +68,10 @@ export function ChartPage({ symbol }: Props) {
   const handleCrosshair = useCallback((bar: CrosshairBar | null) => {
     setHovered(bar);
   }, []);
+
+  const handleToolSelect = (tool: DrawingTool) => {
+    setActiveTool(tool);
+  };
 
   const displayBar = hovered ?? (candles?.length ? candles[candles.length - 1] : null);
   const isUp = (displayBar?.close ?? 0) >= (displayBar?.open ?? 0);
@@ -63,7 +84,7 @@ export function ChartPage({ symbol }: Props) {
   return (
     <div className="flex flex-col h-full bg-[#0f1117] text-white">
 
-      {/* ── Header: symbol + live price ─────────────────────────────────── */}
+      {/* ── Header ──────────────────────────────────────────────────────────── */}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 border-b border-gray-800">
         <div className="flex items-center gap-2">
           <span className="text-lg font-bold tracking-tight">{baseSymbol}</span>
@@ -89,7 +110,7 @@ export function ChartPage({ symbol }: Props) {
         )}
       </div>
 
-      {/* ── Toolbar: intervals + OHLCV legend ───────────────────────────── */}
+      {/* ── Toolbar: intervals + OHLCV legend ───────────────────────────────── */}
       <div className="flex items-center gap-2 px-4 py-2 border-b border-gray-800">
         <div className="flex gap-1">
           {INTERVALS.map((iv) => (
@@ -127,22 +148,61 @@ export function ChartPage({ symbol }: Props) {
         )}
       </div>
 
-      {/* ── Chart area ──────────────────────────────────────────────────── */}
-      <div className="flex-1 min-h-0 relative">
-        {isError && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-gray-400">
-            <p>Failed to load chart data</p>
-            <button onClick={() => refetch()} className="px-4 py-2 bg-gray-800 rounded text-sm hover:bg-gray-700">
-              Retry
-            </button>
+      {/* ── Chart area ──────────────────────────────────────────────────────── */}
+      <div className="flex-1 min-h-0 flex">
+
+        {/* Left drawing tools strip */}
+        <div className="flex flex-col items-center justify-between py-3 px-1 bg-[#0f1117] border-r border-gray-800 w-10 shrink-0">
+          <div className="flex flex-col items-center gap-1">
+            {TOOLS.map(({ id, icon: Icon, title }) => (
+              <button
+                key={id}
+                title={title}
+                onClick={() => handleToolSelect(id)}
+                className={cn(
+                  "w-7 h-7 flex items-center justify-center rounded transition-colors",
+                  activeTool === id
+                    ? "bg-blue-600 text-white"
+                    : "text-gray-500 hover:text-gray-200 hover:bg-gray-800"
+                )}
+              >
+                <Icon className="w-3.5 h-3.5" />
+              </button>
+            ))}
           </div>
-        )}
 
-        {isLoading && <ChartSkeleton />}
+          {/* Clear all at bottom */}
+          <button
+            title="Clear all drawings"
+            onClick={() => setClearKey((k) => k + 1)}
+            className="w-7 h-7 flex items-center justify-center rounded text-gray-600 hover:text-red-400 hover:bg-gray-800 transition-colors"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
 
-        {!isLoading && !isError && candles && (
-          <CandlestickChart candles={candles} onCrosshairMove={handleCrosshair} />
-        )}
+        {/* Chart canvas */}
+        <div className="flex-1 min-w-0 relative">
+          {isError && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-gray-400">
+              <p>Failed to load chart data</p>
+              <button onClick={() => refetch()} className="px-4 py-2 bg-gray-800 rounded text-sm hover:bg-gray-700">
+                Retry
+              </button>
+            </div>
+          )}
+
+          {isLoading && <ChartSkeleton />}
+
+          {!isLoading && !isError && candles && (
+            <CandlestickChart
+              candles={candles}
+              onCrosshairMove={handleCrosshair}
+              activeTool={activeTool}
+              clearKey={clearKey}
+            />
+          )}
+        </div>
       </div>
     </div>
   );
