@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import Image from "next/image";
@@ -7,11 +8,87 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/presentation/shared/
 import { Skeleton } from "@/presentation/shared/components/ui/skeleton";
 import { ScrollArea } from "@/presentation/shared/components/ui/scroll-area";
 import { useWatchlistStore } from "@/presentation/store/watchlist.store";
+import { useMarketStore } from "@/presentation/store/market.store";
+import { useBinanceTicker } from "@/presentation/hooks/useBinanceTicker";
+import { useLiveTickers } from "@/presentation/hooks/useLiveTickers";
 import { formatPrice, formatPercent } from "@/application/shared/formatters";
 import { cn } from "@/lib/utils";
 import type { ApiResponse } from "@/application/shared/api.types";
 import type { CoinSummary } from "@/domain/market/market.types";
 import { Star, TrendingUp, TrendingDown } from "lucide-react";
+
+// ── Per-row component so hooks can fire per-symbol ────────────────────────────
+
+function WatchlistRow({
+  sym,
+  coin,
+  onRemove,
+}: {
+  sym: string;
+  coin: CoinSummary | undefined;
+  onRemove: (sym: string) => void;
+}) {
+  const ticker = useMarketStore((s) => s.tickers[sym]);
+  const livePrice = ticker?.price ?? coin?.currentPrice;
+  const liveChangePercent = ticker?.priceChangePercent ?? coin?.priceChangePercent24h ?? 0;
+  const isPositive = liveChangePercent >= 0;
+
+  const [flashKey, setFlashKey] = useState(0);
+  const [flashClass, setFlashClass] = useState("");
+  const prevRef = useRef(livePrice);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (livePrice == null || prevRef.current === livePrice) return;
+    const dir = livePrice > (prevRef.current ?? 0) ? "price-flash-up" : "price-flash-down";
+    prevRef.current = livePrice;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    setFlashKey((k) => k + 1);
+    setFlashClass(dir);
+    timerRef.current = setTimeout(() => setFlashClass(""), 560);
+    return () => { if (timerRef.current) clearTimeout(timerRef.current); };
+  }, [livePrice]);
+
+  return (
+    <li>
+      <div className="flex items-center gap-3 px-4 py-2.5 hover:bg-muted/20 transition-colors group">
+        {coin?.image ? (
+          <Image src={coin.image} alt={coin.name} width={20} height={20} className="rounded-full shrink-0" unoptimized />
+        ) : (
+          <div className="w-5 h-5 rounded-full bg-muted shrink-0" />
+        )}
+        <Link href={`/charts/${sym}`} className="flex-1 min-w-0">
+          <p className="text-sm font-semibold group-hover:text-primary transition-colors">
+            {sym.replace("USDT", "")}
+          </p>
+          <p className="text-xs text-muted-foreground">{coin?.name ?? "—"}</p>
+        </Link>
+        <div className="text-right shrink-0">
+          <p className="text-sm font-mono font-medium">
+            {livePrice != null ? (
+              <span key={flashKey} className={cn("inline-block px-0.5 rounded", flashClass)}>
+                {formatPrice(livePrice)}
+              </span>
+            ) : "—"}
+          </p>
+          {(coin || ticker) && (
+            <p className={cn("text-xs font-semibold flex items-center justify-end gap-0.5", isPositive ? "price-up" : "price-down")}>
+              {isPositive ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
+              {formatPercent(liveChangePercent)}
+            </p>
+          )}
+        </div>
+        <button
+          onClick={() => onRemove(sym)}
+          className="opacity-0 group-hover:opacity-100 p-1 rounded text-muted-foreground hover:text-destructive transition-all"
+          aria-label="Remove from watchlist"
+        >
+          ×
+        </button>
+      </div>
+    </li>
+  );
+}
 
 async function fetchWatchlistCoins(symbolsRaw: string[]): Promise<CoinSummary[]> {
   if (!symbolsRaw.length) return [];
@@ -24,6 +101,11 @@ async function fetchWatchlistCoins(symbolsRaw: string[]): Promise<CoinSummary[]>
 
 export function WatchlistWidget() {
   const { symbols, removeSymbol } = useWatchlistStore();
+
+  // Primary: server-side REST polling every 3 s
+  useLiveTickers(symbols, 3000);
+  // Enhancement: client WS for instant updates when available
+  useBinanceTicker(symbols);
 
   const { data: coins = [], isLoading } = useQuery<CoinSummary[]>({
     queryKey: ["watchlist-coins", symbols],
@@ -63,57 +145,14 @@ export function WatchlistWidget() {
             </div>
           ) : (
             <ul className="divide-y divide-border/40">
-              {symbols.map((sym) => {
-                const coin = coins.find((c) => `${c.symbol}USDT` === sym);
-                const isPositive = (coin?.priceChangePercent24h ?? 0) >= 0;
-                return (
-                  <li key={sym}>
-                    <div className="flex items-center gap-3 px-4 py-2.5 hover:bg-muted/20 transition-colors group">
-                      {coin?.image ? (
-                        <Image
-                          src={coin.image}
-                          alt={coin.name}
-                          width={20}
-                          height={20}
-                          className="rounded-full shrink-0"
-                          unoptimized
-                        />
-                      ) : (
-                        <div className="w-5 h-5 rounded-full bg-muted shrink-0" />
-                      )}
-                      <Link href={`/charts/${sym}`} className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold group-hover:text-primary transition-colors">
-                          {sym.replace("USDT", "")}
-                        </p>
-                        <p className="text-xs text-muted-foreground">{coin?.name ?? "—"}</p>
-                      </Link>
-                      <div className="text-right shrink-0">
-                        <p className="text-sm font-mono font-medium">
-                          {coin ? formatPrice(coin.currentPrice) : "—"}
-                        </p>
-                        {coin && (
-                          <p
-                            className={cn(
-                              "text-xs font-semibold flex items-center justify-end gap-0.5",
-                              isPositive ? "price-up" : "price-down"
-                            )}
-                          >
-                            {isPositive ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
-                            {formatPercent(coin.priceChangePercent24h)}
-                          </p>
-                        )}
-                      </div>
-                      <button
-                        onClick={() => removeSymbol(sym)}
-                        className="opacity-0 group-hover:opacity-100 p-1 rounded text-muted-foreground hover:text-destructive transition-all"
-                        aria-label="Remove from watchlist"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  </li>
-                );
-              })}
+              {symbols.map((sym) => (
+                <WatchlistRow
+                  key={sym}
+                  sym={sym}
+                  coin={coins.find((c) => `${c.symbol}USDT` === sym)}
+                  onRemove={removeSymbol}
+                />
+              ))}
             </ul>
           )}
         </ScrollArea>

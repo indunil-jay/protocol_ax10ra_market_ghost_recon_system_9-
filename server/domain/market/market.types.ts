@@ -78,6 +78,20 @@ export interface BinanceTickerStream {
   q: string;
 }
 
+export interface FuturesCoin {
+  symbol: string;              // e.g. "BTCUSDT"
+  baseAsset: string;           // e.g. "BTC"
+  exchange: "binance" | "bybit";
+  price: number;
+  priceChangePercent24h: number;
+  volume24h: number;           // quote volume in USDT
+  openInterest: number;        // USDT value (0 if unavailable)
+  fundingRate: number;         // current funding rate (e.g. 0.0001 = 0.01%)
+  nextFundingTime: number;     // ms timestamp
+  image: string;               // coin logo URL
+  name: string;                // human-readable name
+}
+
 export interface BinanceKlineStream {
   e: "kline";
   E: number;

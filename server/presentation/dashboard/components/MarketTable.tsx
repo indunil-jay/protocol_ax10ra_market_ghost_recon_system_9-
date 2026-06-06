@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/presentation/shared/components/ui/card";
@@ -18,6 +18,9 @@ import { formatPrice, formatVolume, formatPercent } from "@/application/shared/f
 import { cn } from "@/lib/utils";
 import { ArrowUp, ArrowDown, ChevronsUpDown, Star } from "lucide-react";
 import { useWatchlistStore } from "@/presentation/store/watchlist.store";
+import { useMarketStore } from "@/presentation/store/market.store";
+import { useBinanceTicker } from "@/presentation/hooks/useBinanceTicker";
+import { useLiveTickers } from "@/presentation/hooks/useLiveTickers";
 import type { CoinSummary } from "@/domain/market/market.types";
 
 // ── Sparkline SVG ──────────────────────────────────────────────────────────────
@@ -86,13 +89,56 @@ function SortableHead({
   );
 }
 
+// ── Live price span — restarts animation on every tick via key ─────────────────
+
+function LivePriceCell({
+  price,
+  className,
+}: {
+  price: number;
+  className?: string;
+}) {
+  const [flashKey, setFlashKey] = useState(0);
+  const [flashClass, setFlashClass] = useState("");
+  const prevRef = useRef(price);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (prevRef.current === price) return;
+    const dir = price > prevRef.current ? "price-flash-up" : "price-flash-down";
+    prevRef.current = price;
+
+    if (timerRef.current) clearTimeout(timerRef.current);
+    setFlashKey((k) => k + 1); // remount span → CSS animation restarts
+    setFlashClass(dir);
+    timerRef.current = setTimeout(() => setFlashClass(""), 560);
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, [price]);
+
+  return (
+    <span
+      key={flashKey}
+      className={cn("inline-block px-1 rounded font-mono text-sm font-medium", flashClass, className)}
+    >
+      {formatPrice(price)}
+    </span>
+  );
+}
+
 // ── Row ────────────────────────────────────────────────────────────────────────
 
 function CoinRow({ coin }: { coin: CoinSummary }) {
   const { hasSymbol, addSymbol, removeSymbol } = useWatchlistStore();
   const symbol = `${coin.symbol}USDT`;
   const watched = hasSymbol(symbol);
-  const isPositive = coin.priceChangePercent24h >= 0;
+
+  // Live ticker from Binance WS — overlays CoinGecko base data
+  const ticker = useMarketStore((s) => s.tickers[symbol]);
+  const livePrice = ticker?.price ?? coin.currentPrice;
+  const liveChangePercent = ticker?.priceChangePercent ?? coin.priceChangePercent24h;
+  const isPositive = liveChangePercent >= 0;
 
   return (
     <TableRow className="hover:bg-muted/20 transition-colors group">
@@ -117,8 +163,8 @@ function CoinRow({ coin }: { coin: CoinSummary }) {
           </div>
         </Link>
       </TableCell>
-      <TableCell className="text-right font-mono text-sm font-medium">
-        {formatPrice(coin.currentPrice)}
+      <TableCell className="text-right">
+        <LivePriceCell price={livePrice} />
       </TableCell>
       <TableCell
         className={cn(
@@ -126,13 +172,13 @@ function CoinRow({ coin }: { coin: CoinSummary }) {
           isPositive ? "price-up" : "price-down"
         )}
       >
-        {formatPercent(coin.priceChangePercent24h)}
+        {formatPercent(liveChangePercent)}
       </TableCell>
       <TableCell className="text-right text-sm text-muted-foreground hidden md:table-cell">
         {formatVolume(coin.marketCap)}
       </TableCell>
       <TableCell className="text-right text-sm text-muted-foreground hidden lg:table-cell">
-        {formatVolume(coin.totalVolume)}
+        {formatVolume(ticker?.quoteVolume24h ?? coin.totalVolume)}
       </TableCell>
       <TableCell className="hidden xl:table-cell">
         <Sparkline prices={coin.sparklineIn7d} isPositive={isPositive} />
@@ -183,6 +229,13 @@ export function MarketTable() {
   const [sortDir, setSortDir] = useState<SortDir>("asc");
   const { data: coins = [], isLoading } = useMarketCoins(1, 100);
 
+  const symbols = useMemo(() => coins.map((c) => `${c.symbol}USDT`), [coins]);
+
+  // Primary: server-side Binance REST polling every 3 s (works through any firewall)
+  useLiveTickers(symbols, 3000);
+  // Enhancement: client-side Binance WebSocket for sub-second updates when available
+  useBinanceTicker(symbols);
+
   function handleSort(key: SortKey) {
     if (key === sortKey) {
       setSortDir((d) => (d === "asc" ? "desc" : "asc"));
@@ -205,9 +258,13 @@ export function MarketTable() {
   return (
     <Card className="bg-card border-border">
       <CardHeader className="pb-2 pt-4 px-4">
-        <CardTitle className="text-sm font-semibold">
+        <CardTitle className="text-sm font-semibold flex items-center gap-2">
           Market Overview
-          <span className="ml-2 text-xs font-normal text-muted-foreground">Top 100 by Market Cap</span>
+          <span className="text-xs font-normal text-muted-foreground">Top 100 by Market Cap</span>
+          <span className="ml-auto flex items-center gap-1.5 text-xs font-normal text-muted-foreground">
+            <span className="live-dot" />
+            Live
+          </span>
         </CardTitle>
       </CardHeader>
       <CardContent className="p-0">

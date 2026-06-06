@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo, useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/presentation/shared/components/ui/card";
@@ -9,12 +10,36 @@ import { formatPrice, formatPercent } from "@/application/shared/formatters";
 import { cn } from "@/lib/utils";
 import { TrendingUp, TrendingDown } from "lucide-react";
 import type { CoinSummary } from "@/domain/market/market.types";
+import { useMarketStore } from "@/presentation/store/market.store";
+import { useBinanceTicker } from "@/presentation/hooks/useBinanceTicker";
+import { useLiveTickers } from "@/presentation/hooks/useLiveTickers";
 
 function MoverRow({ coin, type }: { coin: CoinSummary; type: "gainer" | "loser" }) {
   const isGainer = type === "gainer";
+  const symbol = `${coin.symbol}USDT`;
+  const ticker = useMarketStore((s) => s.tickers[symbol]);
+  const livePrice = ticker?.price ?? coin.currentPrice;
+  const liveChangePercent = ticker?.priceChangePercent ?? coin.priceChangePercent24h;
+
+  const [flashKey, setFlashKey] = useState(0);
+  const [flashClass, setFlashClass] = useState("");
+  const prevRef = useRef(livePrice);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (prevRef.current === livePrice) return;
+    const dir = livePrice > prevRef.current ? "price-flash-up" : "price-flash-down";
+    prevRef.current = livePrice;
+    if (timerRef.current) clearTimeout(timerRef.current);
+    setFlashKey((k) => k + 1);
+    setFlashClass(dir);
+    timerRef.current = setTimeout(() => setFlashClass(""), 560);
+    return () => { if (timerRef.current) clearTimeout(timerRef.current); };
+  }, [livePrice]);
+
   return (
     <Link
-      href={`/charts/${coin.symbol}USDT`}
+      href={`/charts/${symbol}`}
       className="flex items-center gap-3 py-2 px-2 rounded-md hover:bg-muted/30 transition-colors group"
     >
       <Image
@@ -32,15 +57,14 @@ function MoverRow({ coin, type }: { coin: CoinSummary; type: "gainer" | "loser" 
         <p className="text-xs text-muted-foreground truncate">{coin.name}</p>
       </div>
       <div className="text-right shrink-0">
-        <p className="text-sm font-mono font-medium">{formatPrice(coin.currentPrice)}</p>
-        <p
-          className={cn(
-            "text-xs font-semibold flex items-center justify-end gap-0.5",
-            isGainer ? "price-up" : "price-down"
-          )}
-        >
+        <p className="text-sm font-mono font-medium">
+          <span key={flashKey} className={cn("inline-block px-0.5 rounded", flashClass)}>
+            {formatPrice(livePrice)}
+          </span>
+        </p>
+        <p className={cn("text-xs font-semibold flex items-center justify-end gap-0.5", isGainer ? "price-up" : "price-down")}>
           {isGainer ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
-          {formatPercent(coin.priceChangePercent24h)}
+          {formatPercent(liveChangePercent)}
         </p>
       </div>
     </Link>
@@ -65,6 +89,14 @@ function MoverSkeleton() {
 
 export function TopMovers() {
   const { data, isLoading } = useTopMovers();
+
+  // Subscribe to live prices for all movers
+  const moverSymbols = useMemo(() => {
+    const all = [...(data?.gainers ?? []), ...(data?.losers ?? [])];
+    return all.map((c) => `${c.symbol}USDT`);
+  }, [data]);
+  useLiveTickers(moverSymbols, 3000);
+  useBinanceTicker(moverSymbols);
 
   return (
     <div className="grid grid-cols-2 gap-4">

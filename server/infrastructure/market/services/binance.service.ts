@@ -71,6 +71,9 @@ export class BinanceService {
   }
 
   async getMultipleTickers(symbols: string[]): Promise<Ticker[]> {
+    if (!symbols.length) return [];
+    // Binance batch endpoint: symbols=["BTCUSDT","ETHUSDT",...]
+    const encoded = encodeURIComponent(JSON.stringify(symbols));
     const raw = await binanceFetch<Array<{
       symbol: string;
       lastPrice: string;
@@ -80,22 +83,19 @@ export class BinanceService {
       lowPrice: string;
       volume: string;
       quoteVolume: string;
-    }>>(`/ticker/24hr`);
+    }>>(`/ticker/24hr?symbols=${encoded}`);
 
-    const symbolSet = new Set(symbols);
-    return raw
-      .filter((t) => symbolSet.has(t.symbol))
-      .map((t) => ({
-        symbol: t.symbol,
-        price: Number(t.lastPrice),
-        priceChange: Number(t.priceChange),
-        priceChangePercent: Number(t.priceChangePercent),
-        high24h: Number(t.highPrice),
-        low24h: Number(t.lowPrice),
-        volume24h: Number(t.volume),
-        quoteVolume24h: Number(t.quoteVolume),
-        lastUpdated: Date.now(),
-      }));
+    return raw.map((t) => ({
+      symbol: t.symbol,
+      price: Number(t.lastPrice),
+      priceChange: Number(t.priceChange),
+      priceChangePercent: Number(t.priceChangePercent),
+      high24h: Number(t.highPrice),
+      low24h: Number(t.lowPrice),
+      volume24h: Number(t.volume),
+      quoteVolume24h: Number(t.quoteVolume),
+      lastUpdated: Date.now(),
+    }));
   }
 }
 

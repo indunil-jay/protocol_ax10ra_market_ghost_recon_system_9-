@@ -15,7 +15,7 @@ export function useMarketCoins(page = 1, perPage = 100) {
   return useQuery<CoinSummary[]>({
     queryKey: ["market-coins", page, perPage],
     queryFn: () => fetchCoins(page, perPage),
-    staleTime: 60_000,
-    refetchInterval: 60_000,
+    staleTime: 30_000,
+    refetchInterval: 30_000,
   });
 }

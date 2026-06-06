@@ -11,8 +11,6 @@ interface SubscriptionHandle {
   unsubscribe: () => void;
 }
 
-// ── Service ────────────────────────────────────────────────────────────────────
-
 export class BinanceWebSocketService {
   private socket: WebSocket | null = null;
   private reconnectAttempts = 0;
@@ -21,6 +19,11 @@ export class BinanceWebSocketService {
   private handlers = new Map<string, Set<TickerUpdateHandler>>();
   private isConnecting = false;
   private shouldReconnect = true;
+
+  // Batch queue: prevents hitting Binance's 5 msg/s rate limit when many
+  // symbols are subscribed in rapid succession while the socket is already open.
+  private batchQueue: string[] = [];
+  private batchTimer: ReturnType<typeof setTimeout> | null = null;
 
   subscribe(symbol: string, handler: TickerUpdateHandler): SubscriptionHandle {
     const sym = symbol.toLowerCase();
@@ -34,7 +37,8 @@ export class BinanceWebSocketService {
     if (!this.isConnecting && (!this.socket || this.socket.readyState !== WebSocket.OPEN)) {
       this.connect();
     } else if (this.socket?.readyState === WebSocket.OPEN) {
-      this.sendSubscribe([sym]);
+      // Enqueue rather than send immediately — one batch message after 20ms
+      this.enqueueBatchSubscribe(sym);
     }
 
     return {
@@ -54,25 +58,45 @@ export class BinanceWebSocketService {
   disconnect() {
     this.shouldReconnect = false;
     this.clearReconnectTimer();
+    this.clearBatchTimer();
     this.socket?.close();
     this.socket = null;
     this.isConnecting = false;
+  }
+
+  private enqueueBatchSubscribe(sym: string) {
+    this.batchQueue.push(sym);
+    if (this.batchTimer) return;
+    // Flush on the next event-loop tick — collapses all rapid subscribe() calls
+    this.batchTimer = setTimeout(() => {
+      this.batchTimer = null;
+      const batch = [...new Set(this.batchQueue)]; // deduplicate
+      this.batchQueue = [];
+      if (batch.length > 0) this.sendSubscribe(batch);
+    }, 20);
+  }
+
+  private clearBatchTimer() {
+    if (this.batchTimer) {
+      clearTimeout(this.batchTimer);
+      this.batchTimer = null;
+      this.batchQueue = [];
+    }
   }
 
   private connect() {
     if (typeof window === "undefined") return;
     this.isConnecting = true;
     this.shouldReconnect = true;
+    this.clearBatchTimer();
 
-    // Use combined stream for multiple symbols
-    const streams = [...this.subscribedSymbols].map((s) => `${s}@ticker`).join("/");
-    const url = streams.length > 0
-      ? `${API_URLS.BINANCE_WS_COMBINED}?streams=${streams}`
-      : `${API_URLS.BINANCE_WS}/btcusdt@ticker`;
-
+    // Connect to the bare combined-stream endpoint.
+    // All registered symbols (including those added synchronously while
+    // isConnecting=true) are subscribed in a single batch in onopen.
     try {
-      this.socket = new WebSocket(url);
+      this.socket = new WebSocket(API_URLS.BINANCE_WS_COMBINED);
     } catch {
+      this.isConnecting = false;
       this.scheduleReconnect();
       return;
     }
@@ -80,12 +104,15 @@ export class BinanceWebSocketService {
     this.socket.onopen = () => {
       this.isConnecting = false;
       this.reconnectAttempts = 0;
+      // One SUBSCRIBE message for all registered symbols — no rate-limit risk
+      const all = [...this.subscribedSymbols];
+      if (all.length > 0) this.sendSubscribe(all);
     };
 
     this.socket.onmessage = (event: MessageEvent) => {
       try {
         const msg = JSON.parse(event.data as string);
-        // Combined stream wraps in { stream, data }
+        // Combined stream wraps in { stream, data }; single stream sends data directly
         const data: BinanceTickerStream = msg.data ?? msg;
         if (data?.e !== "24hrTicker") return;
 
@@ -93,7 +120,7 @@ export class BinanceWebSocketService {
         const sym = data.s.toLowerCase();
         this.handlers.get(sym)?.forEach((h) => h(ticker));
       } catch {
-        // Ignore malformed messages
+        // ignore malformed frames
       }
     };
 
@@ -113,9 +140,12 @@ export class BinanceWebSocketService {
   private sendSubscribe(symbols: string[]) {
     if (this.socket?.readyState !== WebSocket.OPEN) return;
     const streams = symbols.map((s) => `${s}@ticker`);
-    this.socket.send(
-      JSON.stringify({ method: "SUBSCRIBE", params: streams, id: Date.now() })
-    );
+    // Binance allows up to 200 streams per SUBSCRIBE message
+    for (let i = 0; i < streams.length; i += 200) {
+      this.socket.send(
+        JSON.stringify({ method: "SUBSCRIBE", params: streams.slice(i, i + 200), id: Date.now() + i })
+      );
+    }
   }
 
   private sendUnsubscribe(symbols: string[]) {
@@ -129,9 +159,10 @@ export class BinanceWebSocketService {
   private scheduleReconnect() {
     this.clearReconnectTimer();
     this.reconnectAttempts++;
+    const delay = RECONNECT_DELAY * this.reconnectAttempts;
     this.reconnectTimer = setTimeout(() => {
       if (this.subscribedSymbols.size > 0) this.connect();
-    }, RECONNECT_DELAY * this.reconnectAttempts);
+    }, delay);
   }
 
   private clearReconnectTimer() {
@@ -156,7 +187,7 @@ export class BinanceWebSocketService {
   }
 }
 
-// Browser-only singleton — instantiated lazily in the hook
+// Browser-only singleton
 let _instance: BinanceWebSocketService | null = null;
 export function getBinanceWsService(): BinanceWebSocketService {
   if (typeof window === "undefined") {
