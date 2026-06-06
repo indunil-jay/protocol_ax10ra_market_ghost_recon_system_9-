@@ -7,17 +7,22 @@
 # ─────────────────────────────────────────────────────────────────────────────
 
 ARG NODE_VERSION=22
-ARG PNPM_VERSION=11
+ARG PNPM_VERSION=11.5.2
 
 FROM node:${NODE_VERSION}-alpine AS dev
 
+ARG PNPM_VERSION=11.5.2
 RUN npm install -g pnpm@${PNPM_VERSION}
 
 WORKDIR /app
 
 # Install deps first (layer cached until lockfile changes)
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm install --shamefully-hoist
+RUN pnpm install --shamefully-hoist \
+    --network-concurrency 4 \
+    --fetch-retries 5 \
+    --fetch-retry-mintimeout 20000 \
+    --fetch-retry-maxtimeout 120000
 
 # Source is volume-mounted at runtime — no COPY needed here.
 

@@ -4,7 +4,12 @@ import * as schema from "@/infrastructure/database/schema";
 
 function getDatabaseUrl(): string {
   const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("DATABASE_URL is not set. Copy .env.example to .env.local and fill in your database URL.");
+  if (!url) {
+    if (process.env.NEXT_PHASE === "phase-production-build") {
+      return "postgresql://postgres:password@localhost:5432/dummy";
+    }
+    throw new Error("DATABASE_URL is not set. Copy .env.example to .env.local and fill in your database URL.");
+  }
   return url;
 }
 

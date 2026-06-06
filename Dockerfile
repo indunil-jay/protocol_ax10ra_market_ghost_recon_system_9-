@@ -7,7 +7,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 
 ARG NODE_VERSION=22
-ARG PNPM_VERSION=11
+ARG PNPM_VERSION=11.5.2
 
 # ─── Stage 1: deps ───────────────────────────────────────────────────────────
 FROM node:${NODE_VERSION}-alpine AS deps
@@ -38,6 +38,8 @@ COPY . .
 
 # Disable Next.js telemetry during build
 ENV NEXT_TELEMETRY_DISABLED=1
+# CI=true prevents pnpm from prompting to purge node_modules in non-TTY environments
+ENV CI=true
 
 # DATABASE_URL is not needed at build time; set a placeholder so the config
 # module doesn't throw during the build-time type check phase.
